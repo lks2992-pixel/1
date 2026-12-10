@@ -1,0 +1,59 @@
+# phone-mcp
+
+안드로이드 폰을 Claude 앱에서 조종하게 해주는 MCP 서버.
+폰의 Termux 안에서 돌고, ADB(무선 디버깅)로 폰 자기 자신을 조작함.
+
+```
+Claude 앱 ──HTTPS──▶ cloudflared 터널 ──▶ Termux의 phone-mcp ──adb──▶ 폰
+```
+
+## 되는 거
+| 도구 | 설명 |
+|---|---|
+| screen_elements | 화면 버튼/글자를 좌표랑 같이 텍스트로 읽음 |
+| screenshot | 화면 캡처 |
+| tap / long_press / swipe | 터치 조작 |
+| type_text | 글자 입력 (한글은 ADBKeyBoard 필요) |
+| press_key | 홈, 뒤로, 최근앱, 엔터 등 |
+| list_apps / open_app / open_url | 앱 목록, 실행, 링크 열기 |
+| list_files / find_files / read_text_file | /sdcard 파일 보기 |
+| device_info | 기종, 배터리, 해상도 |
+| shell | adb 쉘 명령 (`ALLOW_SHELL=1`일 때만 켜짐) |
+
+## 설치 (폰에서)
+
+1. **F-Droid에서 Termux 설치** (플레이스토어 버전 말고)
+2. Termux에서:
+   ```bash
+   pkg update
+   pkg install nodejs android-tools cloudflared git imagemagick
+   git clone https://github.com/lks2992-pixel/1.git
+   cd 1/phone-mcp
+   npm install
+   ```
+3. **무선 디버깅으로 폰 자기 자신 연결**
+   - 설정 → 휴대전화 정보 → 소프트웨어 정보 → 빌드번호 7번 탭 (개발자 옵션 켜기)
+   - 개발자 옵션 → **무선 디버깅** ON → "페어링 코드로 기기 페어링"
+   - 화면 분할로 Termux 띄우고:
+     ```bash
+     adb pair 127.0.0.1:<페어링포트>     # 6자리 코드 입력
+     adb connect 127.0.0.1:<무선디버깅 화면의 포트>
+     adb devices                         # device 라고 뜨면 성공
+     ```
+4. **실행**
+   ```bash
+   ./start.sh
+   ```
+   `https://xxxx.trycloudflare.com/mcp/긴토큰` 이런 주소가 뜸.
+5. **Claude 앱 → 설정 → 커넥터 → 맞춤 커넥터 추가**
+   - 이름: 아무거나
+   - MCP 서버 URL: 위에서 나온 주소 통째로
+   - 계속 → 연결
+
+## 주의
+- URL 안의 토큰이 비밀번호 역할임. 남한테 보여주지 마셈. 털렸으면 `.token` 지우고 다시 켜면 새로 생김.
+- trycloudflare 주소는 껐다 켜면 바뀜 → 커넥터 URL도 다시 넣어야 함.
+- Termux 켜져 있는 동안만 작동함. 배터리 최적화에서 Termux 빼두는 거 추천.
+- 무선 디버깅은 와이파이 끊기거나 재부팅하면 `adb connect` 다시 해야 됨.
+- Claude가 읽은 화면/파일 내용은 Anthropic 서버로 감. 은행 앱 같은 건 시키지 마셈.
+- 한글 입력하려면 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) 설치하고 기본 키보드로 설정.
