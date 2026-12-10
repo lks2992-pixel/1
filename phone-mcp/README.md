@@ -27,7 +27,7 @@ Claude 앱 ──HTTPS──▶ cloudflared 터널 ──▶ Termux의 phone-mcp
    ```bash
    pkg update
    pkg install nodejs android-tools cloudflared git imagemagick
-   git clone https://github.com/lks2992-pixel/1.git
+   git clone -b claude/gifted-allen-fdf3im https://github.com/lks2992-pixel/1.git   # 비공개 레포면 pkg install gh 하고 gh auth login 먼저
    cd 1/phone-mcp
    npm install
    ```
