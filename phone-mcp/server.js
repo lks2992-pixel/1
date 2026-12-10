@@ -112,6 +112,38 @@ async function screenshot(scale) {
   return { data: png.toString("base64"), mimeType: "image/png" };
 }
 
+// ---- 시간 처리: 폰 시간대 기준 "2026-12-11T15:00" → epoch ms ----
+let PHONE_TZ;
+async function phoneTz() {
+  if (!PHONE_TZ) PHONE_TZ = (await sh("getprop persist.sys.timezone")).trim() || "Asia/Seoul";
+  return PHONE_TZ;
+}
+function tzOffsetMs(tz, date) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    }).formatToParts(date).map((x) => [x.type, x.value]),
+  );
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return asUtc - Math.floor(date.getTime() / 1000) * 1000;
+}
+async function localToMs(str) {
+  const m = String(str).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2}))?$/);
+  if (!m) throw new Error(`시간 형식이 이상함: ${str} (예: 2026-12-11T15:00)`);
+  const tz = await phoneTz();
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+  return guess - tzOffsetMs(tz, new Date(guess));
+}
+async function msToLocal(ms) {
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: await phoneTz(), month: "2-digit", day: "2-digit", weekday: "short",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(new Date(ms));
+}
+
+const WEEKDAYS = { sun: 1, mon: 2, tue: 3, wed: 4, thu: 5, fri: 6, sat: 7 };
+
 function buildServer() {
   const server = new McpServer({ name: "android-phone", version: "1.0.0" });
 
@@ -181,6 +213,151 @@ function buildServer() {
     wrap(async ({ x1, y1, x2, y2, ms }) => {
       await sh(`input swipe ${x1} ${y1} ${x2} ${y2} ${ms ?? 300}`);
       return text("스와이프 완료");
+    }),
+  );
+
+  server.registerTool(
+    "drag",
+    {
+      title: "드래그",
+      description:
+        "(x1,y1)을 꾹 누른 채로 (x2,y2)까지 끌어다 놓음. 홈 화면 앱 아이콘 옮기기, 아이콘을 다른 아이콘 위에 놓아서 폴더 만들기 등에 씀. 끝나면 screen_elements로 결과 확인할 것.",
+      inputSchema: {
+        x1: z.number().int(),
+        y1: z.number().int(),
+        x2: z.number().int(),
+        y2: z.number().int(),
+        ms: z.number().int().min(300).max(10000).default(1500).describe("끄는 데 걸리는 시간"),
+      },
+    },
+    wrap(async ({ x1, y1, x2, y2, ms }) => {
+      const d = ms ?? 1500;
+      try {
+        // 안드 7+ : 꾹 누름 → 이동 → 놓기
+        await sh(`input draganddrop ${x1} ${y1} ${x2} ${y2} ${d}`);
+      } catch {
+        // 구형: 느린 스와이프로 대체
+        await sh(`input swipe ${x1} ${y1} ${x2} ${y2} ${d + 1000}`);
+      }
+      return text(`드래그: (${x1},${y1}) → (${x2},${y2})`);
+    }),
+  );
+
+  server.registerTool(
+    "set_alarm",
+    {
+      title: "알람 맞추기",
+      description:
+        "시계 앱에 알람 바로 생성. days 주면 반복 알람(예: [\"mon\",\"wed\"]). 같은 시간 알람이 이미 있으면 기기에 따라 그걸 켜기만 할 수 있음.",
+      inputSchema: {
+        hour: z.number().int().min(0).max(23),
+        minute: z.number().int().min(0).max(59),
+        label: z.string().optional().describe("알람 이름"),
+        days: z.array(z.enum(Object.keys(WEEKDAYS))).optional().describe("반복 요일"),
+        vibrate: z.boolean().default(true),
+      },
+    },
+    wrap(async ({ hour, minute, label, days, vibrate }) => {
+      let cmd =
+        `am start -a android.intent.action.SET_ALARM` +
+        ` --ei android.intent.extra.alarm.HOUR ${hour}` +
+        ` --ei android.intent.extra.alarm.MINUTES ${minute}` +
+        ` --ez android.intent.extra.alarm.SKIP_UI true` +
+        ` --ez android.intent.extra.alarm.VIBRATE ${vibrate ?? true}`;
+      if (label) cmd += ` --es android.intent.extra.alarm.MESSAGE ${q(label)}`;
+      if (days?.length) cmd += ` --eial android.intent.extra.alarm.DAYS ${days.map((d) => WEEKDAYS[d]).join(",")}`;
+      const out = await sh(cmd);
+      if (/Error|not found|unable/i.test(out)) throw new Error(out);
+      const hm = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      return text(`알람 맞춤: ${hm}${label ? ` "${label}"` : ""}${days?.length ? ` (반복: ${days.join(",")})` : ""}`);
+    }),
+  );
+
+  server.registerTool(
+    "set_timer",
+    {
+      title: "타이머",
+      description: "N초 타이머 바로 시작.",
+      inputSchema: {
+        seconds: z.number().int().min(1).max(86400),
+        label: z.string().optional(),
+      },
+    },
+    wrap(async ({ seconds, label }) => {
+      let cmd =
+        `am start -a android.intent.action.SET_TIMER` +
+        ` --ei android.intent.extra.alarm.LENGTH ${seconds}` +
+        ` --ez android.intent.extra.alarm.SKIP_UI true`;
+      if (label) cmd += ` --es android.intent.extra.alarm.MESSAGE ${q(label)}`;
+      const out = await sh(cmd);
+      if (/Error|not found|unable/i.test(out)) throw new Error(out);
+      return text(`타이머 시작: ${seconds}초${label ? ` "${label}"` : ""}`);
+    }),
+  );
+
+  server.registerTool(
+    "read_calendar",
+    {
+      title: "일정 읽기",
+      description:
+        "폰 캘린더에 저장된 일정 읽기 (구글 캘린더 동기화된 것 포함). 날짜는 폰 시간대 기준 YYYY-MM-DD. 권한 때문에 실패하면 캘린더 앱을 열고 screen_elements로 화면을 읽을 것.",
+      inputSchema: {
+        from: z.string().describe("시작 날짜, 예: 2026-12-11"),
+        days: z.number().int().min(1).max(31).default(1).describe("며칠치"),
+      },
+    },
+    wrap(async ({ from, days }) => {
+      const begin = await localToMs(from);
+      const end = begin + (days ?? 1) * 86400000;
+      const out = await sh(
+        `content query --uri content://com.android.calendar/instances/when/${begin}/${end}` +
+          ` --projection title:begin:end:allDay:eventLocation`,
+      );
+      if (/Error|Exception|denied/i.test(out)) throw new Error(`캘린더 읽기 막힘: ${out.slice(0, 300)}`);
+      const rows = [];
+      for (const line of out.split("\n")) {
+        if (!line.startsWith("Row:")) continue;
+        const get = (k) => (line.match(new RegExp(`${k}=(.*?)(?:, \\w+=|$)`)) || [])[1];
+        const b = +get("begin");
+        rows.push({
+          b,
+          s: `${get("allDay") === "1" ? "(종일)" : `${await msToLocal(b)} ~ ${(await msToLocal(+get("end"))).split(" ").pop()}`} ${get("title") || "(제목 없음)"}${
+            get("eventLocation") && get("eventLocation") !== "NULL" ? ` @ ${get("eventLocation")}` : ""
+          }`,
+        });
+      }
+      rows.sort((a, b) => a.b - b.b);
+      return text(rows.length ? rows.map((r) => r.s).join("\n") : "그 기간엔 일정 없음");
+    }),
+  );
+
+  server.registerTool(
+    "add_calendar_event",
+    {
+      title: "일정 추가",
+      description:
+        "캘린더 앱에 일정 추가 화면을 내용 채워서 띄움. 저장 버튼은 화면에서 눌러야 함(screen_elements로 '저장' 찾아서 tap). 시간은 폰 시간대 기준 'YYYY-MM-DDTHH:MM'.",
+      inputSchema: {
+        title: z.string(),
+        start: z.string().describe("예: 2026-12-11T15:00"),
+        end: z.string().optional().describe("없으면 시작+1시간"),
+        location: z.string().optional(),
+        description: z.string().optional(),
+        all_day: z.boolean().default(false),
+      },
+    },
+    wrap(async ({ title, start, end, location, description, all_day }) => {
+      const b = await localToMs(start);
+      const e = end ? await localToMs(end) : b + 3600000;
+      let cmd =
+        `am start -a android.intent.action.INSERT -d content://com.android.calendar/events` +
+        ` --el beginTime ${b} --el endTime ${e} --es title ${q(title)}`;
+      if (all_day) cmd += ` --ez allDay true`;
+      if (location) cmd += ` --es eventLocation ${q(location)}`;
+      if (description) cmd += ` --es description ${q(description)}`;
+      const out = await sh(cmd);
+      if (/Error|not found|unable/i.test(out)) throw new Error(out);
+      return text(`일정 추가 화면 띄움: "${title}" ${await msToLocal(b)}. 이제 화면에서 저장 눌러야 함.`);
     }),
   );
 

@@ -13,6 +13,10 @@ Claude 앱 ──HTTPS──▶ cloudflared 터널 ──▶ Termux의 phone-mcp
 | screen_elements | 화면 버튼/글자를 좌표랑 같이 텍스트로 읽음 |
 | screenshot | 화면 캡처 |
 | tap / long_press / swipe | 터치 조작 |
+| drag | 꾹 눌러서 끌어다 놓기 (앱 아이콘 옮기기, 폴더 만들기) |
+| set_alarm / set_timer | 시계 앱에 알람, 타이머 바로 생성 (반복 요일 가능) |
+| read_calendar | 폰 캘린더 일정 읽기 (구글 캘린더 동기화분 포함) |
+| add_calendar_event | 일정 추가 화면을 내용 채워서 띄움 (저장은 화면에서 탭) |
 | type_text | 글자 입력 (한글은 ADBKeyBoard 필요) |
 | press_key | 홈, 뒤로, 최근앱, 엔터 등 |
 | list_apps / open_app / open_url | 앱 목록, 실행, 링크 열기 |
