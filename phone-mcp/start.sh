@@ -71,19 +71,36 @@ kill -0 $SERVER 2>/dev/null || { cat server.log; die "서버 실행 실패"; }
 say "서버 켜짐"
 
 # ---- 4. 터널 + 주소 출력 ----
-say "외부 주소 만드는 중... (10초쯤 걸림)"
 TOKEN=$(cat .token)
-cloudflared tunnel --url http://127.0.0.1:8787 2>&1 | while read -r line; do
-  url=$(echo "$line" | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com')
-  if [ -n "$url" ]; then
-    echo
-    echo "=============================================="
-    echo " Claude 앱 커넥터에 넣을 주소:"
-    echo " $url/mcp/$TOKEN"
-    echo "=============================================="
-    echo " 복사: 화면 길게 누르기 → More... → Select URL"
-    echo " 끄기: CTRL + c"
-    echo
-  fi
-done
+[ -f config.env ] && . ./config.env
+
+show() {
+  echo
+  echo "=============================================="
+  echo " Claude 앱 커넥터에 넣을 주소:"
+  echo " $1/mcp/$TOKEN"
+  echo "=============================================="
+  [ -n "$2" ] && echo " $2"
+  echo " 끄기: CTRL + c"
+  echo
+}
+
+if [ -n "$CF_TUNNEL_TOKEN" ] && [ -n "$CF_HOSTNAME" ]; then
+  # 고정 주소 모드 (Cloudflare 네임드 터널)
+  say "고정 주소 터널 연결 중... ($CF_HOSTNAME)"
+  show "https://$CF_HOSTNAME" "고정 주소라 커넥터에 한 번만 넣어두면 됨"
+  cloudflared tunnel --no-autoupdate run --token "$CF_TUNNEL_TOKEN" 2>&1 | while read -r line; do
+    case "$line" in
+      *"Registered tunnel connection"*) say "터널 연결됨 → 이제 Claude에서 쓰면 됨" ;;
+      *ERR*) warn "$line" ;;
+    esac
+  done
+else
+  # 임시 주소 모드 (켤 때마다 주소 바뀜)
+  say "임시 외부 주소 만드는 중... (10초쯤 걸림)"
+  cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8787 2>&1 | while read -r line; do
+    url=$(echo "$line" | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com')
+    [ -n "$url" ] && show "$url" "복사: 화면 길게 누르기 → More... → Select URL (주소 매번 바뀜)"
+  done
+fi
 kill $SERVER 2>/dev/null

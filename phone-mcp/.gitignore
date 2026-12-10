@@ -1,3 +1,4 @@
 node_modules/
 .token
 server.log
+config.env

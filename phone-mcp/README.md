@@ -61,4 +61,19 @@ Claude 앱 ──HTTPS──▶ cloudflared 터널 ──▶ Termux의 phone-mcp
 - Termux 켜져 있는 동안만 작동함. 배터리 최적화에서 Termux 빼두는 거 추천.
 - 무선 디버깅은 와이파이 끊기거나 재부팅하면 `adb connect` 다시 해야 됨.
 - Claude가 읽은 화면/파일 내용은 Anthropic 서버로 감. 은행 앱 같은 건 시키지 마셈.
-- 한글 입력하려면 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) 설치하고 기본 키보드로 설정.
+- 한글 입력하려면 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) 설치만 해두면 됨. 입력할 때만 자동으로 키보드를 바꿨다가 원래대로 돌려놓음.
+
+## 고정 주소 (선택)
+기본은 켤 때마다 `trycloudflare.com` 주소가 바뀜. 도메인이 있으면 고정 가능:
+
+1. 도메인을 Cloudflare에 추가 (Cloudflare에서 사거나, 다른 데서 산 도메인의 네임서버를 Cloudflare로 변경)
+2. Cloudflare 대시보드 → **Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**
+3. 이름 아무거나 → 설치 명령에 나오는 `eyJ...` 로 시작하는 **토큰** 복사
+4. **Public hostname** 추가: 서브도메인 `phone`, 도메인 선택, Service `HTTP` / `localhost:8787`
+5. Termux에서:
+   ```bash
+   cp config.env.example config.env
+   nano config.env     # CF_TUNNEL_TOKEN=토큰, CF_HOSTNAME=phone.내도메인.com
+   ./start.sh
+   ```
+   이후로는 주소가 `https://phone.내도메인.com/mcp/토큰` 으로 고정됨.

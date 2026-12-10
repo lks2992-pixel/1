@@ -366,15 +366,33 @@ function buildServer() {
     {
       title: "글자 입력",
       description:
-        "현재 포커스된 입력칸에 글자 입력. adb 기본 입력은 영어/숫자만 됨. 한글은 폰에 ADBKeyBoard 앱 깔고 기본 키보드로 설정해야 됨.",
+        "현재 포커스된 입력칸에 글자 입력. 먼저 입력칸을 tap 해서 포커스할 것. 한글은 폰에 ADBKeyBoard 앱이 설치돼 있으면 자동으로 키보드를 잠깐 바꿔서 입력함.",
       inputSchema: { text: z.string() },
     },
     wrap(async ({ text: t }) => {
       if (/[^\x20-\x7e]/.test(t)) {
-        // 한글 등: ADBKeyBoard 브로드캐스트 시도
-        const b64 = Buffer.from(t, "utf8").toString("base64");
-        await sh(`am broadcast -a ADB_INPUT_B64 --es msg ${q(b64)}`);
-        return text("ADBKeyBoard로 입력 시도함 (ADBKeyBoard가 기본 키보드 아니면 안 들어감)");
+        // 한글 등: 잠깐 ADBKeyBoard로 바꿔서 입력하고 원래 키보드로 되돌림
+        const IME = "com.android.adbkeyboard/.AdbIME";
+        const installed = await sh("ime list -a -s");
+        if (!installed.includes("com.android.adbkeyboard"))
+          throw new Error(
+            "한글 입력하려면 폰에 ADBKeyBoard 앱이 깔려 있어야 함 (github.com/senzhk/ADBKeyBoard 릴리스에서 apk 설치). 설치 전엔 영어/숫자만 입력 가능.",
+          );
+        const prev = (await sh("settings get secure default_input_method")).trim();
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        try {
+          if (prev !== IME) {
+            await sh(`ime enable ${IME}`);
+            await sh(`ime set ${IME}`);
+            await sleep(700);
+          }
+          const b64 = Buffer.from(t, "utf8").toString("base64");
+          await sh(`am broadcast -a ADB_INPUT_B64 --es msg ${q(b64)}`);
+          await sleep(300);
+        } finally {
+          if (prev && prev !== "null" && prev !== IME) await sh(`ime set ${q(prev)}`).catch(() => {});
+        }
+        return text(`입력함: ${t}`);
       }
       await sh(`input text ${q(t.replace(/ /g, "%s"))}`);
       return text(`입력함: ${t}`);
