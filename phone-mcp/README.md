@@ -44,10 +44,11 @@ Claude 앱 ──HTTPS──▶ cloudflared 터널 ──▶ Termux의 phone-mcp
      adb connect 127.0.0.1:<무선디버깅 화면의 포트>
      adb devices                         # device 라고 뜨면 성공
      ```
-4. **실행**
+4. **실행** (앞으로는 이것만 치면 됨)
    ```bash
    ./start.sh
    ```
+   5555 연결이 살아 있으면 바로 서버가 켜지고, 재부팅해서 끊겼으면 무선 디버깅 포트만 물어본 뒤 알아서 다시 연결함.
    `https://xxxx.trycloudflare.com/mcp/긴토큰` 이런 주소가 뜸.
 5. **Claude 앱 → 설정 → 커넥터 → 맞춤 커넥터 추가**
    - 이름: 아무거나
